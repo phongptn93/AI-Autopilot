@@ -115,4 +115,28 @@
     <p style="color:var(--text-dim)">Chưa có run nào hoàn tất trong khoảng này. Chạy thử một item từ <a href="/dashboard/board">Board</a> — bảng sẽ chia theo loại việc sau run đầu tiên.</p>
   {% endif %}
 </div>
+
+<div class="card" style="padding:14px 18px;margin-top:14px">
+  <div style="font-weight:600;margin-bottom:4px">🧭 Độ khó theo loại việc <span style="color:var(--text-dim);font-weight:400;font-size:12.5px">— cơ sở của cảnh báo trước lần chạy đầu</span></div>
+  <p style="color:var(--text-muted);font-size:12.5px;margin:0 0 8px">Tỉ lệ item từng lỗi hoặc phải chạy lại. Cần ít nhất 5 item hoàn tất cùng loại mới kết luận — ít hơn thì ghi "chưa đủ dữ liệu", không đoán.</p>
+  {% if hardness %}
+    <table class="cat-table">
+      <thead><tr><th>Loại</th><th class="num">Item</th><th class="num">Lỗi / chạy lại</th><th>Lý do thường gặp</th><th>Nên thử</th><th class="num">Thời gian TB</th></tr></thead>
+      <tbody>
+        {% for h in hardness %}
+          <tr>
+            <td>{{ h.category }}</td>
+            <td class="num">{{ h.items }}</td>
+            <td class="num {{ 'failed-val' if h.level == 'high' else ('ns-warn' if h.level == 'medium' else '') }}">{{ (h.rate ~ '%') if h.enough else 'chưa đủ dữ liệu' }}</td>
+            <td>{{ h.cause or '—' }}</td>
+            <td>{{ h.remedy or '—' }}</td>
+            <td class="num">{{ fmt_duration(h.median_seconds) if h.median_seconds else '—' }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p style="color:var(--text-dim)">Chưa có item nào hoàn tất trong khoảng này.</p>
+  {% endif %}
+</div>
 {% endblock %}

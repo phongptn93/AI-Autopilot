@@ -417,6 +417,11 @@ _BASE_FIELDS: tuple[Field, ...] = (
           "🔁 Review PR & phản hồi",
           "Comment lên PR autopilot mở: ai nắm các module bị sửa (theo lịch sử git) và file nào là "
           "điểm nóng. Chỉ đăng khi có điều đáng chú ý, dạng thread đã đóng. Không tốn token."),
+    Field("difficulty_advice", "🧭 Cảnh báo item khó trước khi chạy", "bool",
+          "🔁 Review PR & phản hồi",
+          "Trước lần chạy đầu của một item: comment nếu loại việc này hay lỗi theo lịch sử "
+          "(cần ≥ 5 item cùng loại) hoặc item thiếu mô tả / tiêu chí nghiệm thu. Chỉ khuyên, "
+          "không chặn. Không tốn token."),
     Field("pr_regression_hints", "🧪 Gợi ý phạm vi regression cho QC", "bool",
           "🔁 Review PR & phản hồi",
           "Comment lên PR autopilot mở: các việc trước đây từng sửa cùng file / module và test "

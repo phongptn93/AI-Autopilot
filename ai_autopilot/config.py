@@ -1662,6 +1662,10 @@ class Settings(BaseSettings):
     # Comment on each autopilot PR: earlier work items that changed the same files /
     # modules (from the run history) and their ADO test cases — what QC should rerun.
     pr_regression_hints: bool = True
+    # Before a run starts, comment on the item when its CATEGORY usually struggles (from
+    # the run history) or the item is too thin to build from. Once per item, only for an
+    # item that has never run, advisory — it never blocks or fails a run. No model call.
+    difficulty_advice: bool = True
 
     # ── PR reviewer tracking (all active PRs in the configured repos) ──
     # Watch every active PR's reviewer list: detect newly-added reviewers, track their

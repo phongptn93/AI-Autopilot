@@ -148,6 +148,8 @@ class AdoPollerService(QcReporting):
         # Dependency scheduling: ids we've already told the human are deferred, so we
         # comment "waiting for #X" once per episode rather than every poll cycle.
         self._deferred_notified: set[int] = set()
+        # Items already given (or spared) the pre-run difficulty comment.
+        self._difficulty_advised: set[int] = set()
         # Batched runs: lead item id → the whole linked cluster it stands for this
         # cycle. Populated by _schedule, consumed (and cleared) by _dispatch.
         self._batch_of: dict[int, list[WorkItemInfo]] = {}
@@ -363,6 +365,7 @@ class AdoPollerService(QcReporting):
         self._pending_comment = trim_dict(self._pending_comment)
         self._comment_capped = trim_set(self._comment_capped)
         self._deferred_notified = trim_set(self._deferred_notified)
+        self._difficulty_advised = trim_set(self._difficulty_advised)
         self._run_rung = trim_dict(self._run_rung)
         self._plan_only = trim_set(self._plan_only)
 
@@ -1589,6 +1592,8 @@ class AdoPollerService(QcReporting):
         """Control plane around the agent: track, run, read structured result, react."""
         c, cfg = self._c, self._config
 
+        await self._advise_difficulty(item, classified)
+
         # Execution MODE decides who does the work; the SDLC relay decides WHICH work.
         # They used to be one switch: the engine is headless, and it pre-empted
         # interactive — so turning the relay on to get per-role runs quietly took away
@@ -2540,6 +2545,47 @@ class AdoPollerService(QcReporting):
         self._log.warning("risky change held for a person", id=item.id,
                           reasons=verdict.reasons, files=len(verdict.files))
         return True
+
+    async def _advise_difficulty(self, item: WorkItemInfo, classified: WorkItemInfo) -> None:
+        """Before an item's FIRST run, say so when it is likely to be a hard one.
+
+        Advisory by construction: never raises, never blocks the run, and speaks once per
+        item — only for an item with no earlier run, so a restart does not repeat it and a
+        retry is not nagged. Silent when there is nothing worth saying: an ``unknown``
+        verdict (too little history) stays quiet unless the item itself is too thin.
+        """
+        cfg = self._config
+        if not getattr(cfg, "difficulty_advice", False) or cfg.dry_run:
+            return
+        if item.id in self._difficulty_advised:
+            return
+        self._difficulty_advised.add(item.id)
+        try:
+            from ai_autopilot import difficulty
+
+            earlier = await self._c.execution_repo.get_by_work_item(item.id)
+            if earlier:
+                return
+            profiles = difficulty.build_profiles(
+                await self._c.execution_repo.get_recent(count=2000)
+            )
+            est = difficulty.estimate(
+                str(classified.category), item.description, item.acceptance_criteria, profiles,
+            )
+            if not est.worth_saying:
+                return
+            lines = "".join(f"<li>{html_escape(r)}</li>" for r in est.reasons)
+            tips = "".join(f"<li>{html_escape(a)}</li>" for a in est.advice)
+            await self._provider(item.project).add_comment(
+                item.id,
+                "<div><b>🧭 Autopilot dự báo item này có thể khó</b>"
+                f"<ul>{lines}</ul>"
+                + (f"<b>Nên thử:</b><ul>{tips}</ul>" if tips else "")
+                + "<i>Chỉ là gợi ý từ lịch sử chạy — autopilot vẫn tiếp tục chạy item này.</i>"
+                "</div>",
+            )
+        except Exception as exc:  # noqa: BLE001 — advice must never cost a run
+            self._log.warning("difficulty advice failed", id=item.id, error=describe_exc(exc))
 
     async def _budget_hold(self, item: WorkItemInfo, result: ExecutionResult) -> bool:
         """Hold an item that has spent more than ``item_budget_tokens`` across its runs.

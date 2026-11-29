@@ -33,9 +33,11 @@ def create_router() -> APIRouter:
         )
         report = compute_analytics(records, days=days, now=now)
         north = await _north_star(c, records, days=days)
+        hardness = _difficulty_rows(records)
         return _TEMPLATES.TemplateResponse(
             request, "analytics.html",
-            _ctx(request, "analytics", report=report, days=days, tag=tag, north=north),
+            _ctx(request, "analytics", report=report, days=days, tag=tag, north=north,
+                 hardness=hardness),
         )
 
     @router.get("/delivery", response_class=HTMLResponse)
@@ -163,6 +165,36 @@ def create_router() -> APIRouter:
         )
 
     return router
+
+
+def _difficulty_rows(records: list) -> list:
+    """The history the pre-run difficulty comment is judged from, one row per category.
+
+    Same rows and same thresholds as the poller uses, so the table explains the comment
+    rather than disagreeing with it. A category under ``MIN_ITEMS`` is shown as "chưa đủ
+    dữ liệu" — never as a rate computed from three samples.
+    """
+    from ai_autopilot import difficulty
+    from ai_autopilot.north_star import failure_remedy
+
+    rows = []
+    for prof in sorted(difficulty.build_profiles(records).values(),
+                       key=lambda p: (-(p.rate or 0), p.category)):
+        enough = prof.items >= difficulty.MIN_ITEMS
+        rate = prof.rate or 0
+        rows.append({
+            "category": prof.category,
+            "items": prof.items,
+            "enough": enough,
+            "rate": prof.rate if enough else None,
+            "level": ("high" if rate >= difficulty.HIGH_RATE
+                      else "medium" if rate >= difficulty.MEDIUM_RATE else "low")
+            if enough else "unknown",
+            "cause": prof.top_cause,
+            "remedy": failure_remedy(prof.top_cause),
+            "median_seconds": prof.median_seconds,
+        })
+    return rows
 
 
 async def _north_star(c: Container, records: list, *, days: int) -> list:

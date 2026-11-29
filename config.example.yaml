@@ -235,6 +235,9 @@ pr_ownership_hints: true
 # Before an item's first run: warn when its category usually struggles (>= 5 items of
 # history) or the item is too thin to build from. Advisory, no tokens.
 difficulty_advice: true
+# After an autopilot PR merges: if the build of that exact merge commit fails, comment once
+# on the item with the likely cause + next step. Advisory, no tokens.
+post_merge_build_watch: true
 # ...and which earlier items + their test cases this change touches (for QC).
 pr_regression_hints: true
 # Retrospective learning loop: remember what auto-review flagged, per repo, in

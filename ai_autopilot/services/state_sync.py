@@ -30,9 +30,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import html
 
+from ai_autopilot import ci_triage, merge_breakage
 from ai_autopilot.config import matches_user
 from ai_autopilot.container import Container
+from ai_autopilot.data.entities import QualityKind
 from ai_autopilot.flows import (
     resolve_rollup,
     resolve_state,
@@ -307,13 +310,16 @@ class StateSyncService:
     async def _scan(self) -> None:
         c, cfg = self._c, self._config
         # A. merged PRs → transition the work item.
+        completed: list[tuple[str, dict]] = []
         for repo in await c.ado.get_repositories():
             repo_id = repo.get("id")
             if not repo_id:
                 continue
             for pr in await c.ado.get_completed_pull_requests(repo_id):
                 await self._handle_merged_pr(repo_id, pr)
+                completed.append((repo_id, pr))
         self._flush_skipped()
+        await self._watch_merged_builds(completed)
         # B. parent roll-up: sweep the parents of every tagged item.
         # Gated on the flat map OR any flow's own lines — an installation that configured
         # roll-up only per type must not find the whole sweep switched off.
@@ -598,6 +604,82 @@ class StateSyncService:
             if linked:
                 return linked[0]
         return parse_work_item_id(source)
+
+    _WATCH_HOURS = 48
+    _red_told: set[int]
+
+    async def _watch_merged_builds(self, completed: list[tuple[str, dict]]) -> None:
+        """Comment once when the build of an autopilot PR's merge commit failed.
+
+        Advisory: a failure to read builds, classify or comment is logged and dropped —
+        it must never hold up the state transitions this scan exists for.
+        """
+        cfg, c = self._config, self._c
+        if not getattr(cfg, "post_merge_build_watch", False) or cfg.dry_run or not completed:
+            return
+        try:
+            since = merge_breakage.window_start(self._WATCH_HOURS)
+            repo_of = {pr.get("pullRequestId"): rid for rid, pr in completed}
+            mine = [pr for _, pr in completed
+                    if is_bot_branch(pr.get("sourceRefName", ""), tuple(cfg.bot_branch_prefixes))]
+            recent = merge_breakage.recent_merges(mine, since=since)
+            if not recent:
+                return
+            failed = await c.ado.get_builds_since(since, result="failed")
+            if not failed:
+                return
+            hits = merge_breakage.match(recent, failed)
+            if not hits:
+                return
+            told = getattr(self, "_red_told", None)
+            if told is None:
+                told = self._red_told = {
+                    e.pr_id for e in await c.quality_events.recent(
+                        limit=500, kind=QualityKind.POST_MERGE_RED)}
+            for hit in hits:
+                if hit.pr_id in told:
+                    continue
+                told.add(hit.pr_id)
+                await self._tell_build_red(repo_of.get(hit.pr_id, ""), hit)
+        except Exception as exc:  # noqa: BLE001 — advisory
+            self._log.warning("state-sync: post-merge build watch failed",
+                              error=describe_exc(exc))
+
+    async def _tell_build_red(self, repo_id: str, hit: merge_breakage.Breakage) -> None:
+        c = self._c
+        pr = hit.pr
+        work_item_id = await self._work_item_for(
+            repo_id, hit.pr_id, pr.get("sourceRefName", ""))
+        fb = ci_triage.from_build(hit.build)
+        timeline = await c.ado.get_build_timeline(fb.build_id)
+        step, errors, log_id = ci_triage.failing_record(timeline)
+        tail = await c.ado.get_build_log_tail(fb.build_id, log_id) if log_id else ""
+        category, hint, evidence = ci_triage.classify(step, errors, tail)
+        fb.category = category
+        cause = ci_triage.LABELS.get(category, "Chưa rõ")
+        await c.quality_repo.record(
+            work_item_id=work_item_id or 0, kind=QualityKind.POST_MERGE_RED,
+            pr_id=hit.pr_id, actor="autopilot",
+            detail=f"{cause} · build {fb.number} · bước: {step or '?'}",
+        )
+        if work_item_id is None:
+            return
+        item = await c.ado.get_work_item(work_item_id)
+        if item is None:
+            return
+        link = f' (<a href="{html.escape(fb.url)}">{html.escape(fb.number)}</a>)' if fb.url else ""
+        body = (
+            f"<div><b>🚨 Build đỏ sau khi merge PR #{hit.pr_id}</b>{link}<br>"
+            f"Pipeline <b>{html.escape(fb.pipeline)}</b> thất bại ở bước "
+            f"<b>{html.escape(step or 'không rõ')}</b>.<br>"
+            f"Nguyên nhân có vẻ là: <b>{html.escape(cause)}</b>"
+            + (f" — <i>{html.escape(evidence)}</i>" if evidence else "")
+            + f"<br>Bước tiếp: {html.escape(hint)}<br>"
+            "<small>Autopilot chỉ báo, không tự revert.</small></div>"
+        )
+        await self._ado(item).add_comment(work_item_id, body)
+        self._log.info("state-sync: merged PR's build is red", pr=hit.pr_id,
+                       id=work_item_id, cause=cause)
 
     async def _handle_merged_pr(self, repo_id: str, pr: dict) -> None:
         c, cfg = self._c, self._config

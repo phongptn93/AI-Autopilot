@@ -422,6 +422,11 @@ _BASE_FIELDS: tuple[Field, ...] = (
           "Trước lần chạy đầu của một item: comment nếu loại việc này hay lỗi theo lịch sử "
           "(cần ≥ 5 item cùng loại) hoặc item thiếu mô tả / tiêu chí nghiệm thu. Chỉ khuyên, "
           "không chặn. Không tốn token."),
+    Field("post_merge_build_watch", "🚨 Báo khi build đỏ sau merge", "bool",
+          "🔁 Review PR & phản hồi",
+          "Sau khi PR autopilot merge: nếu build của đúng commit merge đó thất bại, comment một "
+          "lần lên item kèm nguyên nhân + bước xử lý (đọc log build). Chỉ báo, không tự revert. "
+          "Không tốn token."),
     Field("pr_regression_hints", "🧪 Gợi ý phạm vi regression cho QC", "bool",
           "🔁 Review PR & phản hồi",
           "Comment lên PR autopilot mở: các việc trước đây từng sửa cùng file / module và test "

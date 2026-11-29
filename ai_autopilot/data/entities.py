@@ -668,6 +668,7 @@ class QualityKind:
     REVIEW_VOTE = "review_vote"           # value = ADO vote -10..10; actor = reviewer
     REVIEW_FINDING = "review_finding"     # value = finding count; detail = the findings
     TEST_FAILED = "test_failed"           # detail = test summary
+    POST_MERGE_RED = "post_merge_red"     # the merged PR's build failed; detail = cause
     REOPENED = "reopened"                 # a human dragged the item back to a trigger state
 
     #: Kinds that mean "this item had to be redone" — the rework tally.

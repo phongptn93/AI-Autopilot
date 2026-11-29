@@ -1666,6 +1666,11 @@ class Settings(BaseSettings):
     # the run history) or the item is too thin to build from. Once per item, only for an
     # item that has never run, advisory — it never blocks or fails a run. No model call.
     difficulty_advice: bool = True
+    # After an autopilot PR merges, watch the target branch's build for that exact merge
+    # commit. If it goes red, comment once on the work item with the likely cause and the
+    # next step (from the build log, no model call). Advisory — it never reopens or
+    # reverts anything.
+    post_merge_build_watch: bool = True
 
     # ── PR reviewer tracking (all active PRs in the configured repos) ──
     # Watch every active PR's reviewer list: detect newly-added reviewers, track their

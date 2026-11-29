@@ -49,7 +49,11 @@ def _run_helper(tmp_path: Path, *, pip_script: str, version: str, target: str,
     }
     subprocess.run([sys.executable, str(helper), json.dumps(args)], check=True, timeout=60)
     for _ in range(100):                       # relaunch is detached: give it a moment
-        if marker.exists():
+        # open(..., 'w') creates the file EMPTY before the write lands, so existence is
+        # not enough — a reader that stops there sees '' and fails on a slow runner.
+        # The relaunch always has the pinned config path in its env, so content is the
+        # signal that it finished.
+        if marker.exists() and marker.stat().st_size > 0:
             break
         time.sleep(0.1)
     return json.loads(Path(args["status"]).read_text(encoding="utf-8")), marker
